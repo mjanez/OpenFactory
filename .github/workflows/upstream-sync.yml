@@ -1,0 +1,31 @@
+name: upstream-sync
+# Keeps the branch upstream-sync an exact copy of main in AgentlyLabs/OpenFactory. It never touches our main.
+# Don't commit on upstream-sync: the next run overwrites it.
+on:
+  schedule:
+    - cron: '23 4 */3 * *' # days 1, 4, 7 ... 31 of each month, so never more than 3 days apart
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: upstream-sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          # GitHub never lets the built-in token push a change to a workflow file, and upstream changes those often.
+          # A deploy key with write access can. Without the secret this falls back to the built-in token.
+          ssh-key: ${{ secrets.UPSTREAM_SYNC_KEY }}
+      - name: Copy main of upstream to upstream-sync
+        run: |
+          git fetch --no-tags https://github.com/AgentlyLabs/OpenFactory.git refs/heads/main
+          new=$(git rev-parse FETCH_HEAD)
+          if ! git push --force origin "$new:refs/heads/upstream-sync"; then
+            echo "::error::The push was refused. If upstream changed a workflow file, add a deploy key with write access and save its private half as the secret UPSTREAM_SYNC_KEY."
+            exit 1
+          fi
+          echo "upstream-sync is at $new" >> "$GITHUB_STEP_SUMMARY"
